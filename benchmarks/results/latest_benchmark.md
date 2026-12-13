@@ -8,20 +8,21 @@
 
 | Agent | Mean Horizon Score `[0, 1]` | Mean 10m Raw Norm `[0, 1]` | Total Refusals | Mean p95 `step()` ms | SLA (`<130 ms`) |
 | :--- | ---: | ---: | ---: | ---: | :---: |
-| `gga_cpu` | **0.5000** | 0.0115 | 0 | 53.8 ms | PASS |
-| `gga_gemma4` | **0.5000** | 0.0115 | 0 | 54.5 ms | PASS |
-| `kaggle_starter` | **0.1600** | 0.0009 | 0 | 0.0 ms | PASS |
+| `random` | **0.3444** | 0.0044 | 0 | 0.1 ms | PASS |
+| `gga_gemma4` | **0.2762** | 0.0051 | 0 | 56.7 ms | PASS |
+| `gga_cpu` | **0.2651** | 0.0050 | 0 | 54.4 ms | PASS |
+| `kaggle_starter` | **0.2614** | 0.0016 | 0 | 0.0 ms | PASS |
 | `idle` | **0.0000** | 0.0000 | 0 | 0.0 ms | PASS |
-| `random` | **0.0000** | 0.0000 | 0 | 0.1 ms | PASS |
 
 ## 2. Per-Genre Breakdown (Raw Score & Horizon-Normalized `[0, 1]`)
 
 | Genre | Game | Metric (10m Ref) | `kaggle_starter` | `idle` | `random` | `gga_cpu` | `gga_gemma4` |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Puzzle | `grid_2048` | merge_score (2048) | 0 (`0.000`) | - | - | - | - |
+| Puzzle | `grid_2048` | merge_score (2048) | 0 (`0.000`) | 0 (`0.000`) | 36 (`1.000`) | 4 (`0.326`) | 4 (`0.326`) |
 | Racing | `off_line` | line_time_score (781) | 3 (`0.640`) | 0 (`0.000`) | 0 (`0.000`) | 18 (`1.000`) | 18 (`1.000`) |
 | Action | `asteroid_capitalist` | dollars (5760) | 0 (`0.000`) | 0 (`0.000`) | 0 (`0.000`) | 0 (`0.000`) | 0 (`0.000`) |
-| Adventure | `blarglike` | floor_x_nutrients (902) | 0 (`0.000`) | 0 (`0.000`) | 1 (`0.000`) | - | - |
+| Adventure | `blarglike` | floor_x_nutrients (902) | 0 (`0.000`) | 0 (`0.000`) | 1 (`0.000`) | 1 (`0.000`) | 1 (`0.000`) |
+| Strategy | `cavebots` | survival_seconds (600) | 2.4 (`0.667`) | 0 (`0.000`) | 2.6 (`0.722`) | 0 (`0.000`) | 0.2 (`0.056`) |
 
 ## 3. Detailed Telemetry per Run
 
@@ -41,3 +42,14 @@
 | `idle` | `blarglike` | Adventure | 0 | 0.000 | 0.0 | 0.0 | 0 | `-` | 0/0 |
 | `random` | `blarglike` | Adventure | 1 | 0.000 | 0.0 | 0.1 | 0 | `-` | 0/0 |
 | `kaggle_starter` | `blarglike` | Adventure | 0 | 0.000 | 0.0 | 0.0 | 0 | `-` | 0/0 |
+| `gga_cpu` | `blarglike` | Adventure | 1 | 0.000 | 71.2 | 81.9 | 0 | `TURN_BASED_GRID` | 3/1 |
+| `gga_gemma4` | `blarglike` | Adventure | 1 | 0.000 | 63.6 | 88.0 | 0 | `TURN_BASED_GRID` | 3/2 |
+| `idle` | `cavebots` | Strategy | 0 | 0.000 | 0.0 | 0.0 | 0 | `-` | 0/0 |
+| `random` | `cavebots` | Strategy | 2.6 | 0.722 | 0.0 | 0.1 | 0 | `-` | 0/0 |
+| `kaggle_starter` | `cavebots` | Strategy | 2.4 | 0.667 | 0.0 | 0.1 | 0 | `-` | 0/0 |
+| `gga_cpu` | `cavebots` | Strategy | 0 | 0.000 | 37.5 | 52.5 | 0 | `POINTER_STRATEGY` | 3/1 |
+| `gga_gemma4` | `cavebots` | Strategy | 0.2 | 0.056 | 37.0 | 56.0 | 0 | `POINTER_STRATEGY` | 3/1 |
+| `idle` | `grid_2048` | Puzzle | 0 | 0.000 | 0.0 | 0.0 | 0 | `-` | 0/0 |
+| `random` | `grid_2048` | Puzzle | 36 | 1.000 | 0.0 | 0.1 | 0 | `-` | 0/0 |
+| `gga_cpu` | `grid_2048` | Puzzle | 4 | 0.326 | 21.9 | 30.0 | 0 | `TURN_BASED_GRID` | 3/1 |
+| `gga_gemma4` | `grid_2048` | Puzzle | 4 | 0.326 | 21.6 | 30.6 | 0 | `TURN_BASED_GRID` | 3/2 |

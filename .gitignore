@@ -7,8 +7,10 @@ __pycache__/
 *.pyo
 .ipynb_checkpoints/
 
-# Ephemeral runs, videos, and raw dataset archives
+# Ephemeral runs, videos, large competition binaries, and raw archives
 runs/
+DataSet/
+benchmarks/results/replays/
 *.webm
 *.zip
 
