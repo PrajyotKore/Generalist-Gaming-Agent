@@ -61,7 +61,11 @@ Generalist-Gaming-Agent/
 │   ├── local_readers.py                      # Local JS/state readers & [0,1] normalizers (invisible to agent)
 │   ├── runner.py                             # Cross-platform Windows/Linux blind multi-agent benchmark runner
 │   ├── synthetic_games/grid_2048/            # 5th Genre (Puzzle) HTML5 game with __ggaGroundTruthRead()
-│   └── results/                              # Generated Markdown & JSON benchmark leaderboards
+│   └── results/                              # Generated Markdown, JSON leaderboards & frame replays
+├── dashboard/                                # Interactive Local Performance & Replay Web UI (0 extra deps)
+│   ├── README.md
+│   ├── server.py                             # Local HTTP API & job runner (http://127.0.0.1:8765)
+│   └── static/index.html                     # Charts, replay player with action crosshairs & FMEA cards
 ├── scripts/                                  # Build & API testing utilities
 │   ├── build_kaggle_artifacts.py             # Compiles gga_agent/ -> kaggle_submission/agent.py & notebooks
 │   └── test_gemma4_api.py                    # Probe & live headless runner for Gemma 4 multimodal API
@@ -96,7 +100,13 @@ python scripts\test_gemma4_api.py --live --game off_line --steps 12
 ```
 *Verified live locally with `gemma-4-31b-it` and `gemma-4-26b-a4b-it` across all 4 official sample genres (`off_line`, `asteroid_capitalist`, `blarglike`, `cavebots`): `48/48` valid actions (`0` refusals), `21–84 ms` fast-path latency, live Ghost Command rejection (`s2_drop`), and active VLM subgoal handoff.*
 
-### 3. Run the 5-Genre Multi-Agent Benchmark (`Racing`, `Action`, `Adventure`, `Strategy`, `Puzzle`)
+### 3. Launch the Interactive Performance & Replay Dashboard (Recommended)
+```powershell
+C:\Users\pakor\miniconda3\python.exe -m dashboard.server --port 8765
+```
+Open **http://127.0.0.1:8765** in your browser to compare agents across all 5 genres, scrub frame-by-frame gameplay replays with live action crosshairs & latency sparklines, run FMEA tests, and trigger new benchmarks with one click.
+
+### 4. Run the 5-Genre Multi-Agent Benchmark from CLI (`Racing`, `Action`, `Adventure`, `Strategy`, `Puzzle`)
 Compare `idle`, `random`, `kaggle_starter`, `gga_cpu`, and `gga_gemma4` head-to-head in strict blind mode:
 ```powershell
 python -m benchmarks.runner --agents idle,random,kaggle_starter,gga_cpu --steps 18

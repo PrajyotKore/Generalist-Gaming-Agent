@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GGA v1.0 — Performance, Replay & Guardrail Dashboard</title>
+<style>
+  :root {
+    --bg: #0b101b;
+    --bg-card: #121a2b;
+    --bg-elev: #192338;
+    --border: #253352;
+    --text: #e6edf8;
+    --muted: #8fa3c2;
+    --accent: #38bdf8;
+    --accent2: #a78bfa;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 14px; line-height: 1.45;
+  }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 24px; background: rgba(11, 16, 27, 0.92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: grid; place-items: center; font-weight: 800; color: #09101d; font-size: 15px;
+  }
+  h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--muted);
+  }
+  .pill.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.08); }
+  .pill.warn { color: var(--amber); border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.08); }
+  .pill.run { color: var(--accent); border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.12); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--bg-elev);
+    color: var(--text); padding: 7px 13px; border-radius: 8px; font-weight: 600; font-size: 12.5px;
+    transition: all 0.15s ease;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); background: #20304f; }
+  button.primary { background: linear-gradient(135deg, #0284c7, #4f46e5); border-color: transparent; color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+  button.danger { background: rgba(248, 113, 113, 0.15); border-color: rgba(248, 113, 113, 0.45); color: var(--red); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  main { max-width: 1460px; margin: 0 auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 18px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px 18px;
+  }
+  .kpi-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-size: 28px; font-weight: 800; margin: 6px 0 3px; font-variant-numeric: tabular-nums; }
+  .kpi-note { font-size: 12px; color: var(--muted); }
+
+  .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; }
+  .grid-replay { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1080px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .grid-2, .grid-replay { grid-template-columns: 1fr; }
+  }
+
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 14px; flex-wrap: wrap;
+  }
+  .card-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .seg { display: inline-flex; background: var(--bg); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+  .seg button { border: none; background: transparent; padding: 4px 10px; font-size: 12px; color: var(--muted); border-radius: 6px; }
+  .seg button.active { background: var(--bg-elev); color: var(--text); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid rgba(37, 51, 82, 0.7); }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:hover td { background: rgba(56, 189, 248, 0.04); }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700;
+    font-family: var(--mono);
+  }
+  .badge.pass { background: rgba(52, 211, 153, 0.14); color: var(--green); }
+  .badge.fail { background: rgba(248, 113, 113, 0.15); color: var(--red); }
+  .badge.info { background: rgba(56, 189, 248, 0.14); color: var(--accent); }
+  .badge.purple { background: rgba(167, 139, 250, 0.16); color: var(--accent2); }
+  .badge.amber { background: rgba(251, 191, 36, 0.15); color: var(--amber); }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; }
+
+  /* Replay Theater */
+  .stage-wrap {
+    position: relative; background: #050810; border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; display: flex; justify-content: center; align-items: center;
+    min-height: 340px;
+  }
+  #replayCanvas { max-width: 100%; max-height: 460px; display: block; }
+  .controls-bar {
+    display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap;
+  }
+  .controls-bar input[type="range"] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+  select {
+    background: var(--bg-elev); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-family: var(--sans);
+  }
+  .kv-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px;
+  }
+  .kv {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+  }
+  .kv .k { font-size: 10.5px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; }
+  .kv .v { font-size: 13.5px; font-weight: 700; font-family: var(--mono); margin-top: 2px; word-break: break-word; }
+
+  .code-box {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 11.5px;
+    color: #cbd5e1; white-space: pre-wrap; max-height: 150px; overflow: auto;
+  }
+  .spark-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .spark-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .spark-title { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+
+  /* Runner & FMEA */
+  .check-group { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    font-size: 12px; cursor: pointer; user-select: none;
+  }
+  .chip input { accent-color: var(--accent); margin: 0; }
+  .log-box {
+    background: #060912; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; color: #a5f3fc;
+    height: 195px; overflow-y: auto; white-space: pre-wrap; margin-top: 10px;
+  }
+  .fmea-list { display: flex; flex-direction: column; gap: 7px; }
+  .fmea-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px;
+    font-size: 12px;
+  }
+  .empty { text-align: center; padding: 36px 16px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">GGA</div>
+    <div>
+      <h1>Generalist Gaming Agent v1.0 — Performance & Replay Console</h1>
+      <div class="sub">Asynchronous Dual-System Control · 5-Genre Local Benchmark · Deterministic FMEA Guardrails</div>
+    </div>
+  </div>
+  <div class="header-actions">
+    <span id="gemmaPill" class="pill"><span class="dot"></span>Gemma 4 API: checking...</span>
+    <span id="jobPill" class="pill"><span class="dot"></span>Idle</span>
+    <button onclick="runFmeaTests()">Run 8 FMEA Tests</button>
+    <button onclick="probeGemma()">Probe Gemma 4</button>
+    <button onclick="refreshAll()">Refresh</button>
+  </div>
+</header>
+
+<main>
+  <!-- Row 1: KPI Cards -->
+  <section class="kpi-grid">
+    <div class="card">
+      <div class="kpi-label">Best Agent Mean Horizon Score</div>
+      <div class="kpi-val" id="kpiBestScore">—</div>
+      <div class="kpi-note" id="kpiBestNote">Run a benchmark to compare against baselines</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Fast-Path Latency SLA (Target &lt; 130 ms)</div>
+      <div class="kpi-val" id="kpiLatency">—</div>
+      <div class="kpi-note" id="kpiLatencyNote">System 1 CPU p95 across evaluated genres</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Action Schema Reliability</div>
+      <div class="kpi-val" id="kpiReliability">—</div>
+      <div class="kpi-note" id="kpiReliabilityNote">Validated via gga.protocol.validate (API v1.3)</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Slow-Path Async Guardrails</div>
+      <div class="kpi-val" id="kpiSlowPath">—</div>
+      <div class="kpi-note" id="kpiSlowNote">Epoch-valid S2 plans applied vs Ghost Commands dropped</div>
+    </div>
+  </section>
+
+  <!-- Row 2: 5-Genre Chart & Leaderboard -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">5-Genre Performance Comparison</div>
+        <div class="seg" id="metricToggle">
+          <button class="active" data-metric="norm_score_horizon">Horizon [0, 1]</button>
+          <button data-metric="raw_best">Raw Score</button>
+          <button data-metric="step_ms_p95">p95 Latency (ms)</button>
+        </div>
+      </div>
+      <div class="legend" id="chartLegend"></div>
+      <div id="genreChartWrap"><div class="empty">No benchmark runs recorded yet. Use the Runner below to evaluate agents across the 5 genres.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Agent Leaderboard</div>
+        <span class="sub" id="benchStamp">Latest sweep</span>
+      </div>
+      <div id="leaderboardWrap"><div class="empty">No runs yet.</div></div>
+    </div>
+  </section>
+
+  <!-- Row 3: Interactive Gameplay Replay Theater -->
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title">Live Gameplay Replay & Action-Overlay Inspector</div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select id="replaySelect" onchange="loadSelectedReplay()">
+          <option value="">Select a recorded run...</option>
+        </select>
+        <label class="chip" style="margin:0;"><input type="checkbox" id="overlayToggle" checked onchange="renderCurrentFrame()" /> Action Crosshair & Keys</label>
+      </div>
+    </div>
+
+    <div class="grid-replay">
+      <div>
+        <div class="stage-wrap">
+          <canvas id="replayCanvas" width="640" height="400"></canvas>
+        </div>
+        <div class="controls-bar">
+          <button id="playBtn" onclick="togglePlay()">▶ Play</button>
+          <button onclick="stepReplay(-1)">◀</button>
+          <button onclick="stepReplay(1)">▶</button>
+          <input type="range" id="stepSlider" min="0" max="0" value="0" oninput="seekStep(Number(this.value))" />
+          <span id="stepCounter" style="font-family:var(--mono); font-size:12px; color:var(--muted);">0 / 0</span>
+          <select id="speedSelect">
+            <option value="500">0.5×</option>
+            <option value="260" selected>1×</option>
+            <option value="130">2×</option>
+          </select>
+        </div>
+        <div class="spark-row">
+          <div class="spark-box">
+            <div class="spark-title"><span>Live Score Trajectory</span><span id="sparkScoreMax">—</span></div>
+            <svg id="scoreSpark" width="100%" height="72" viewBox="0 0 300 72"></svg>
+          </div>
+          <div class="spark-box">
+            <div class="spark-title"><span>Fast-Path Latency (red = 130 ms SLA)</span><span id="sparkLatMax">—</span></div>
+            <svg id="latSpark" width="100%" height="72" viewBox="0 0 300 72"></svg>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="kv-grid">
+          <div class="kv"><div class="k">Step / Game Time</div><div class="v" id="inspTime">—</div></div>
+          <div class="kv"><div class="k">Ground-Truth Score (Best)</div><div class="v" id="inspScore">—</div></div>
+          <div class="kv"><div class="k">Tool & Fast-Path Policy</div><div class="v" id="inspTool">—</div></div>
+          <div class="kv"><div class="k">step() Latency / Verdict</div><div class="v" id="inspLat">—</div></div>
+          <div class="kv"><div class="k">Epoch / Archetype</div><div class="v" id="inspEpoch">—</div></div>
+          <div class="kv"><div class="k">Slow-Path (S2 Ok / Drop / Mode)</div><div class="v" id="inspS2">—</div></div>
+        </div>
+        <div class="kpi-label" style="margin-bottom:4px;">Action Parameters</div>
+        <div class="code-box" id="inspParams">—</div>
+        <div class="kpi-label" style="margin:10px 0 4px;">System 2 / Gemma 4 Rationale & Triggers</div>
+        <div class="code-box" id="inspRationale">—</div>
+        <div class="kpi-label" style="margin:10px 0 4px;">Bounded Failure Scratchpad Rules</div>
+        <div class="code-box" id="inspRules">[]</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Row 4: Interactive Benchmark Launcher & FMEA Guardrail Health -->
+  <section class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">Launch 5-Genre Benchmark (Updates UI Live)</div>
+        <div style="display:flex; gap:8px;">
+          <button class="primary" id="runBenchBtn" onclick="startBenchmark()">▶ Run Selected</button>
+          <button class="danger" id="stopJobBtn" onclick="stopJob()" disabled>■ Stop</button>
+        </div>
+      </div>
+
+      <div class="kpi-label">Agents to Compare</div>
+      <div class="check-group" id="agentChecks"></div>
+
+      <div class="kpi-label">Genres (Blind Zero-Shot Mode)</div>
+      <div class="check-group" id="gameChecks"></div>
+
+      <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+        <label class="sub">Steps / Game:
+          <select id="stepsInput">
+            <option value="12">12 steps (2.4s game — fast)</option>
+            <option value="18" selected>18 steps (3.6s game — balanced)</option>
+            <option value="30">30 steps (6.0s game — deeper)</option>
+          </select>
+        </label>
+        <label class="sub">Gemma 4 Model (if selected):
+          <select id="gemmaModelSelect">
+            <option value="gemma-4-26b-a4b-it">gemma-4-26b-a4b-it (Fast MoE)</option>
+            <option value="gemma-4-31b-it">gemma-4-31b-it (31B Dense)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="log-box" id="jobLogs">Ready. Select agents & genres above and click "Run Selected".</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">FMEA Guardrail Verification Suite</div>
+        <button id="fmeaBtn" onclick="runFmeaTests()">Run 8 Tests</button>
+      </div>
+      <div id="fmeaWrap"><div class="empty">Click "Run 8 Tests" to verify all 5 FMEA guardrails, brief parser, Gemma 4 wire format, and baselines (~2 s).</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const AGENT_COLORS = {
+  idle: "#64748b",
+  random: "#f59e0b",
+  kaggle_starter: "#fb7185",
+  gga_cpu: "#38bdf8",
+  gga_gemma4: "#34d399",
+};
+
+let state = {
+  overview: null,
+  metric: "norm_score_horizon",
+  replay: null,
+  stepIdx: 0,
+  playing: false,
+  timer: null,
+  imgCache: {},
+  wasRunning: false,
+};
+
+document.querySelectorAll("#metricToggle button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#metricToggle button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.metric = btn.dataset.metric;
+    renderChartsAndTable();
+  });
+});
+
+async function refreshAll() {
+  const res = await fetch("/api/overview");
+  state.overview = await res.json();
+  renderHeader();
+  renderLauncherOptions();
+  renderKPIs();
+  renderChartsAndTable();
+  renderReplayList();
+  if (state.overview.job && state.overview.job.last_fmea) {
+    renderFmea(state.overview.job.last_fmea);
+  }
+}
+
+function renderHeader() {
+  const ov = state.overview;
+  const gp = document.getElementById("gemmaPill");
+  if (ov.has_gemma_key) {
+    gp.className = "pill ok";
+    gp.innerHTML = `<span class="dot"></span>Gemma 4 API Ready (${ov.gemma_model})`;
+  } else {
+    gp.className = "pill warn";
+    gp.innerHTML = `<span class="dot"></span>Gemma 4 API: No .env Key`;
+  }
+  updateJobUI(ov.job);
+}
+
+function updateJobUI(job) {
+  const jp = document.getElementById("jobPill");
+  const runBtn = document.getElementById("runBenchBtn");
+  const stopBtn = document.getElementById("stopJobBtn");
+  const logsEl = document.getElementById("jobLogs");
+
+  if (job.running) {
+    jp.className = "pill run";
+    jp.innerHTML = `<span class="dot"></span>Running ${job.kind} (${job.elapsed_s ?? 0}s)`;
+    runBtn.disabled = true;
+    stopBtn.disabled = false;
+  } else {
+    jp.className = job.exit_code === 0 ? "pill ok" : (job.exit_code != null ? "pill warn" : "pill");
+    jp.innerHTML = `<span class="dot"></span>${job.exit_code === 0 ? "Last Job Passed" : (job.exit_code != null ? "Exit " + job.exit_code : "Idle")}`;
+    runBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+  if (job.logs && job.logs.length) {
+    logsEl.textContent = job.logs.join("\n");
+    logsEl.scrollTop = logsEl.scrollHeight;
+  }
+}
+
+function renderLauncherOptions() {
+  const ov = state.overview;
+  const agWrap = document.getElementById("agentChecks");
+  if (!agWrap.children.length) {
+    const defaults = new Set(["idle", "kaggle_starter", "gga_cpu"]);
+    agWrap.innerHTML = ov.agents.map(a =>
+      `<label class="chip"><input type="checkbox" name="agent" value="${a}" ${defaults.has(a) ? "checked" : ""}/>` +
+      `<span class="swatch" style="background:${AGENT_COLORS[a] || '#94a3b8'}"></span>${a}</label>`
+    ).join("");
+  }
+  const gmWrap = document.getElementById("gameChecks");
+  if (!gmWrap.children.length) {
+    gmWrap.innerHTML = ov.games.map(g =>
+      `<label class="chip"><input type="checkbox" name="game" value="${g.game_id}" checked/>` +
+      `<strong>${g.genre}</strong> <span style="color:var(--muted)">(${g.game_id})</span></label>`
+    ).join("");
+  }
+}
+
+function renderKPIs() {
+  const recs = (state.overview.benchmark && state.overview.benchmark.records) || [];
+  if (!recs.length) return;
+
+  const byAgent = {};
+  for (const r of recs) {
+    (byAgent[r.agent] = byAgent[r.agent] || []).push(r);
+  }
+  let bestAg = null, bestMean = -1;
+  for (const [ag, rows] of Object.entries(byAgent)) {
+    const m = rows.reduce((s, x) => s + x.norm_score_horizon, 0) / rows.length;
+    if (m > bestMean) { bestMean = m; bestAg = ag; }
+  }
+  const starterRows = byAgent["kaggle_starter"] || [];
+  const starterMean = starterRows.length ? starterRows.reduce((s, x) => s + x.norm_score_horizon, 0) / starterRows.length : null;
+
+  document.getElementById("kpiBestScore").textContent = bestMean.toFixed(3);
+  document.getElementById("kpiBestScore").style.color = "var(--green)";
+  document.getElementById("kpiBestNote").textContent =
+    `Leader: ${bestAg} (${byAgent[bestAg].length} genres)` +
+    (starterMean !== null ? ` · Lift vs Kaggle Starter: ${(bestMean - starterMean >= 0 ? "+" : "")}${(bestMean - starterMean).toFixed(3)}` : "");
+
+  const ggaRows = [...(byAgent["gga_gemma4"] || []), ...(byAgent["gga_cpu"] || [])];
+  const latRows = ggaRows.length ? ggaRows : recs;
+  const meanP95 = latRows.reduce((s, x) => s + x.step_ms_p95, 0) / latRows.length;
+  const latEl = document.getElementById("kpiLatency");
+  latEl.textContent = `${meanP95.toFixed(1)} ms`;
+  latEl.style.color = meanP95 < 130 ? "var(--accent)" : "var(--red)";
+  document.getElementById("kpiLatencyNote").textContent =
+    meanP95 < 130 ? `PASS — ${(130 - meanP95).toFixed(1)} ms headroom inside 130 ms grid SLA` : "EXCEEDS 130 ms SLA";
+
+  const totSteps = recs.reduce((s, x) => s + x.steps, 0);
+  const totErr = recs.reduce((s, x) => s + x.action_errors, 0);
+  const relPct = totSteps ? ((totSteps - totErr) / totSteps * 100).toFixed(1) : "100.0";
+  document.getElementById("kpiReliability").textContent = `${relPct}%`;
+  document.getElementById("kpiReliability").style.color = totErr === 0 ? "var(--green)" : "var(--amber)";
+  document.getElementById("kpiReliabilityNote").textContent = `${totErr} refused actions across ${totSteps} total decisions`;
+
+  const s2Ok = recs.reduce((s, x) => s + (x.s2_ok || 0), 0);
+  const s2Drop = recs.reduce((s, x) => s + (x.s2_drop || 0), 0);
+  document.getElementById("kpiSlowPath").textContent = `${s2Ok} / ${s2Drop}`;
+  document.getElementById("kpiSlowPath").style.color = "var(--accent2)";
+  document.getElementById("kpiSlowNote").textContent = `${s2Ok} epoch-valid S2 plans · ${s2Drop} stale Ghost Commands dropped`;
+}
+
+function renderChartsAndTable() {
+  const recs = (state.overview.benchmark && state.overview.benchmark.records) || [];
+  const chartWrap = document.getElementById("genreChartWrap");
+  const lbWrap = document.getElementById("leaderboardWrap");
+  const legendWrap = document.getElementById("chartLegend");
+  if (!recs.length) return;
+
+  const agents = [...new Set(recs.map(r => r.agent))];
+  const games = state.overview.games.filter(g => recs.some(r => r.game_id === g.game_id));
+  const lookup = {};
+  recs.forEach(r => lookup[`${r.agent}__${r.game_id}`] = r);
+
+  legendWrap.innerHTML = agents.map(a =>
+    `<span class="legend-item"><span class="swatch" style="background:${AGENT_COLORS[a] || '#94a3b8'}"></span>${a}</span>`
+  ).join("");
+
+  // SVG Grouped Bar Chart
+  const W = 680, H = 265, padL = 48, padR = 16, padT = 18, padB = 46;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const vals = recs.map(r => Number(r[state.metric] || 0));
+  const maxVal = state.metric === "norm_score_horizon" ? 1.0 : Math.max(10, ...vals) * 1.12;
+
+  let svg = `<svg width="100%" viewBox="0 0 ${W} ${H}">`;
+  for (let i = 0; i <= 4; i++) {
+    const frac = i / 4;
+    const y = padT + plotH * (1 - frac);
+    const label = state.metric === "norm_score_horizon" ? frac.toFixed(2) : Math.round(maxVal * frac);
+    svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#22304d" stroke-dasharray="3 3"/>`;
+    svg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#8fa3c2" font-size="10.5">${label}</text>`;
+  }
+  if (state.metric === "step_ms_p95" && maxVal >= 130) {
+    const ySla = padT + plotH * (1 - 130 / maxVal);
+    svg += `<line x1="${padL}" y1="${ySla}" x2="${W - padR}" y2="${ySla}" stroke="#f87171" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+    svg += `<text x="${W - padR - 4}" y="${ySla - 4}" text-anchor="end" fill="#f87171" font-size="10">130 ms SLA</text>`;
+  }
+
+  const groupW = plotW / Math.max(1, games.length);
+  const barW = Math.min(26, (groupW - 22) / Math.max(1, agents.length));
+  games.forEach((g, gi) => {
+    const gx = padL + gi * groupW + groupW / 2;
+    const totalW = barW * agents.length + 4 * (agents.length - 1);
+    const startX = gx - totalW / 2;
+    agents.forEach((ag, ai) => {
+      const r = lookup[`${ag}__${g.game_id}`];
+      const v = r ? Number(r[state.metric] || 0) : 0;
+      const bh = Math.max(2, (v / maxVal) * plotH);
+      const bx = startX + ai * (barW + 4);
+      const by = padT + plotH - bh;
+      const col = AGENT_COLORS[ag] || "#94a3b8";
+      const valTxt = state.metric === "norm_score_horizon" ? v.toFixed(2) : (state.metric === "raw_best" ? v : v.toFixed(0));
+      svg += `<rect x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="3" fill="${col}" opacity="0.92">` +
+             `<title>${ag} on ${g.genre} (${g.game_id}): ${valTxt}</title></rect>`;
+      if (v > 0) {
+        svg += `<text x="${bx + barW / 2}" y="${by - 4}" text-anchor="middle" fill="#cbd5e1" font-size="9.5">${valTxt}</text>`;
+      }
+    });
+    svg += `<text x="${gx}" y="${H - 22}" text-anchor="middle" fill="#e6edf8" font-size="11.5" font-weight="600">${g.genre}</text>`;
+    svg += `<text x="${gx}" y="${H - 8}" text-anchor="middle" fill="#7c93b5" font-size="10">${g.game_id}</text>`;
+  });
+  svg += `</svg>`;
+  chartWrap.innerHTML = svg;
+
+  // Leaderboard table
+  document.getElementById("benchStamp").textContent =
+    state.overview.benchmark.timestamp ? `Updated ${state.overview.benchmark.timestamp}` : "Latest sweep";
+  const rows = agents.map(ag => {
+    const list = recs.filter(r => r.agent === ag);
+    return {
+      agent: ag,
+      genres: list.length,
+      meanH: list.reduce((s, x) => s + x.norm_score_horizon, 0) / list.length,
+      mean10: list.reduce((s, x) => s + x.norm_score_10m, 0) / list.length,
+      p95: list.reduce((s, x) => s + x.step_ms_p95, 0) / list.length,
+      err: list.reduce((s, x) => s + x.action_errors, 0),
+    };
+  }).sort((a, b) => b.meanH - a.meanH);
+
+  lbWrap.innerHTML = `<table>
+    <thead><tr><th>Agent</th><th class="num">Genres</th><th class="num">Horizon [0,1]</th><th class="num">p95 ms</th><th class="num">Refusals</th><th>SLA</th></tr></thead>
+    <tbody>${rows.map(r => `<tr>
+      <td><span class="swatch" style="display:inline-block;margin-right:7px;background:${AGENT_COLORS[r.agent] || '#94a3b8'}"></span><strong>${r.agent}</strong></td>
+      <td class="num">${r.genres}</td>
+      <td class="num"><strong>${r.meanH.toFixed(3)}</strong></td>
+      <td class="num">${r.p95.toFixed(1)}</td>
+      <td class="num">${r.err}</td>
+      <td><span class="badge ${r.p95 < 130 && r.err === 0 ? 'pass' : 'fail'}">${r.p95 < 130 && r.err === 0 ? 'PASS' : 'WARN'}</span></td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function renderReplayList() {
+  const sel = document.getElementById("replaySelect");
+  const cur = sel.value;
+  const list = state.overview.replays || [];
+  if (!list.length) {
+    sel.innerHTML = `<option value="">No replays recorded yet</option>`;
+    return;
+  }
+  sel.innerHTML = list.map(r =>
+    `<option value="${r.key}">${r.agent} × ${r.genre} (${r.game_id}) — raw ${r.raw_best} | norm ${Number(r.norm_score_horizon).toFixed(3)}</option>`
+  ).join("");
+  if (cur && list.some(r => r.key === cur)) {
+    sel.value = cur;
+  } else {
+    // Prefer a gga_cpu or gga_gemma4 replay by default
+    const pref = list.find(r => r.agent.startsWith("gga_")) || list[0];
+    sel.value = pref.key;
+    loadSelectedReplay();
+  }
+}
+
+async function loadSelectedReplay() {
+  stopPlay();
+  const key = document.getElementById("replaySelect").value;
+  if (!key) return;
+  const res = await fetch(`/api/replay/${encodeURIComponent(key)}`);
+  if (!res.ok) return;
+  state.replay = await res.json();
+  state.stepIdx = 0;
+  state.imgCache = {};
+  const n = (state.replay.steps || []).length;
+  const slider = document.getElementById("stepSlider");
+  slider.max = Math.max(0, n - 1);
+  slider.value = 0;
+  renderSparklines();
+  renderCurrentFrame();
+}
+
+function seekStep(idx) {
+  if (!state.replay || !state.replay.steps.length) return;
+  state.stepIdx = Math.max(0, Math.min(state.replay.steps.length - 1, idx));
+  document.getElementById("stepSlider").value = state.stepIdx;
+  renderCurrentFrame();
+  renderSparklines();
+}
+
+function stepReplay(delta) {
+  stopPlay();
+  seekStep(state.stepIdx + delta);
+}
+
+function togglePlay() {
+  if (state.playing) { stopPlay(); return; }
+  if (!state.replay || !state.replay.steps.length) return;
+  state.playing = true;
+  document.getElementById("playBtn").textContent = "❚❚ Pause";
+  const tick = () => {
+    if (!state.playing) return;
+    const next = (state.stepIdx + 1) % state.replay.steps.length;
+    seekStep(next);
+    state.timer = setTimeout(tick, Number(document.getElementById("speedSelect").value));
+  };
+  tick();
+}
+
+function stopPlay() {
+  state.playing = false;
+  if (state.timer) clearTimeout(state.timer);
+  state.timer = null;
+  document.getElementById("playBtn").textContent = "▶ Play";
+}
+
+function drawActionOverlay(ctx, cw, ch, step, viewport) {
+  if (!document.getElementById("overlayToggle").checked) return;
+  const vw = (viewport && viewport[0]) || 640;
+  const vh = (viewport && viewport[1]) || 640;
+
+  // Gather active pointer coordinates & keys from click/move/sequence/press_key
+  let px = null, py = null, keys = [], btns = [];
+  const p = step.params || {};
+  if (typeof p.x === "number" && typeof p.y === "number") { px = p.x; py = p.y; }
+  if (p.key) keys.push(p.key);
+  if (Array.isArray(p.keys)) keys.push(...p.keys);
+  if (p.button) btns.push(p.button);
+  if (step.tool === "click" && !btns.length) btns.push("left");
+  if (step.tool === "sequence" && Array.isArray(p.steps) && p.steps.length) {
+    const s0 = p.steps[0];
+    if (typeof s0.x === "number" && typeof s0.y === "number") { px = s0.x; py = s0.y; }
+    if (Array.isArray(s0.keys)) keys.push(...s0.keys);
+    if (Array.isArray(s0.buttons)) btns.push(...s0.buttons);
+  }
+
+  if (px !== null && py !== null) {
+    const dx = (px / vw) * cw;
+    const dy = (py / vh) * ch;
+    ctx.save();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(dx, dy, 16, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(dx - 24, dy); ctx.lineTo(dx + 24, dy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(dx, dy - 24); ctx.lineTo(dx, dy + 24); ctx.stroke();
+    ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
+    ctx.beginPath(); ctx.arc(dx, dy, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Draw bottom-left HUD action pill
+  const label = [step.tool.toUpperCase(), ...keys, ...btns.map(b => `mouse:${b}`)].join(" · ");
+  ctx.save();
+  ctx.font = "bold 12px monospace";
+  const tw = ctx.measureText(label).width;
+  ctx.fillStyle = "rgba(11, 16, 27, 0.84)";
+  ctx.fillRect(10, ch - 34, tw + 20, 24);
+  ctx.strokeStyle = step.ok ? "#34d399" : "#f87171";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(10, ch - 34, tw + 20, 24);
+  ctx.fillStyle = "#e6edf8";
+  ctx.fillText(label, 20, ch - 18);
+  ctx.restore();
+}
+
+function renderCurrentFrame() {
+  if (!state.replay || !state.replay.steps.length) return;
+  const st = state.replay.steps[state.stepIdx];
+  const sm = state.replay.summary;
+  document.getElementById("stepCounter").textContent = `${st.step} / ${state.replay.steps.length}`;
+
+  document.getElementById("inspTime").textContent = `#${st.step} · ${st.elapsed_s.toFixed(1)}s (${st.state})`;
+  document.getElementById("inspScore").textContent = `${st.raw_score} (best ${st.best_score})`;
+  document.getElementById("inspTool").innerHTML = `<span class="badge info">${st.tool}</span> <span style="color:var(--muted);font-weight:500;">${st.s1 || ""}</span>`;
+  document.getElementById("inspLat").innerHTML =
+    `<span style="color:${st.step_ms < 130 ? 'var(--green)' : 'var(--red)'}">${st.step_ms.toFixed(1)} ms</span> · ` +
+    `<span class="badge ${st.ok ? 'pass' : 'fail'}">${st.ok ? 'OK' : 'REFUSED'}</span>`;
+  document.getElementById("inspEpoch").innerHTML = `epoch ${st.epoch} · <span class="badge purple">${st.archetype}</span>`;
+  document.getElementById("inspS2").innerHTML =
+    `${st.s2_ok} ok / ${st.s2_drop} drop` + (st.s2_mode ? ` · <span class="badge amber">${st.s2_mode}</span>` : "");
+  document.getElementById("inspParams").textContent = JSON.stringify(st.params || {});
+  document.getElementById("inspRationale").textContent =
+    (st.trigger ? `[TRIGGER: ${st.trigger}]\n` : "") + (st.rationale || "(No slow-path rationale yet on this step)");
+  document.getElementById("inspRules").textContent = JSON.stringify(st.rules || [], null, 2);
+
+  const canvas = document.getElementById("replayCanvas");
+  const ctx = canvas.getContext("2d");
+  if (!st.frame_file || !sm.replay_key) return;
+  const url = `/api/frame/${encodeURIComponent(sm.replay_key)}/${encodeURIComponent(st.frame_file)}`;
+
+  const drawImg = (img) => {
+    canvas.width = img.naturalWidth || 640;
+    canvas.height = img.naturalHeight || 400;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    drawActionOverlay(ctx, canvas.width, canvas.height, st, sm.viewport);
+  };
+  if (state.imgCache[url]) {
+    drawImg(state.imgCache[url]);
+  } else {
+    const img = new Image();
+    img.onload = () => { state.imgCache[url] = img; drawImg(img); };
+    img.src = url;
+  }
+}
+
+function renderSparklines() {
+  if (!state.replay || !state.replay.steps.length) return;
+  const steps = state.replay.steps;
+  const n = steps.length;
+  const W = 300, H = 72, pad = 6;
+
+  // Score sparkline
+  const scores = steps.map(s => Number(s.best_score || 0));
+  const maxS = Math.max(1, ...scores);
+  document.getElementById("sparkScoreMax").textContent = `max ${Math.max(...scores)}`;
+  const ptsS = scores.map((v, i) => {
+    const x = pad + (i / Math.max(1, n - 1)) * (W - pad * 2);
+    const y = H - pad - (v / maxS) * (H - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const curX = pad + (state.stepIdx / Math.max(1, n - 1)) * (W - pad * 2);
+  document.getElementById("scoreSpark").innerHTML =
+    `<polyline fill="none" stroke="#34d399" stroke-width="2" points="${ptsS}"/>` +
+    `<line x1="${curX}" y1="0" x2="${curX}" y2="${H}" stroke="#e6edf8" stroke-dasharray="2 2" opacity="0.7"/>`;
+
+  // Latency sparkline with 130ms SLA line
+  const lats = steps.map(s => Number(s.step_ms || 0));
+  const maxL = Math.max(145, ...lats);
+  document.getElementById("sparkLatMax").textContent = `max ${Math.max(...lats).toFixed(1)} ms`;
+  const ptsL = lats.map((v, i) => {
+    const x = pad + (i / Math.max(1, n - 1)) * (W - pad * 2);
+    const y = H - pad - (v / maxL) * (H - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const ySla = H - pad - (130 / maxL) * (H - pad * 2);
+  document.getElementById("latSpark").innerHTML =
+    `<line x1="0" y1="${ySla}" x2="${W}" y2="${ySla}" stroke="#f87171" stroke-dasharray="4 3" stroke-width="1.2"/>` +
+    `<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${ptsL}"/>` +
+    `<line x1="${curX}" y1="0" x2="${curX}" y2="${H}" stroke="#e6edf8" stroke-dasharray="2 2" opacity="0.7"/>`;
+}
+
+async function startBenchmark() {
+  const agents = [...document.querySelectorAll('input[name="agent"]:checked')].map(el => el.value);
+  const games = [...document.querySelectorAll('input[name="game"]:checked')].map(el => el.value);
+  const steps = Number(document.getElementById("stepsInput").value);
+  const model = document.getElementById("gemmaModelSelect").value;
+  const res = await fetch("/api/run-benchmark", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agents, games, steps, model }),
+  });
+  const data = await res.json();
+  if (!res.ok) alert(data.message || "Failed to start benchmark");
+  state.wasRunning = true;
+  refreshAll();
+}
+
+async function probeGemma() {
+  const model = document.getElementById("gemmaModelSelect").value;
+  const res = await fetch("/api/probe-gemma", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  });
+  const data = await res.json();
+  if (!res.ok) alert(data.message || "Busy");
+  state.wasRunning = true;
+  refreshAll();
+}
+
+async function stopJob() {
+  await fetch("/api/stop-job", { method: "POST" });
+  refreshAll();
+}
+
+async function runFmeaTests() {
+  const btn = document.getElementById("fmeaBtn");
+  btn.disabled = true;
+  btn.textContent = "Running...";
+  try {
+    const res = await fetch("/api/run-fmea", { method: "POST" });
+    const data = await res.json();
+    renderFmea(data);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run 8 Tests";
+  }
+}
+
+function renderFmea(data) {
+  const wrap = document.getElementById("fmeaWrap");
+  wrap.innerHTML =
+    `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">` +
+    `<span class="badge ${data.all_ok ? 'pass' : 'fail'}">${data.passed} / ${data.total} PASSED</span>` +
+    `<span class="sub">Completed at ${data.ran_at} in ${data.total_ms} ms</span></div>` +
+    `<div class="fmea-list">${data.tests.map(t =>
+      `<div class="fmea-row"><span style="font-family:var(--mono);font-size:11.5px;">${t.name}</span>` +
+      `<span style="display:flex;align-items:center;gap:8px;"><span class="sub">${t.ms} ms</span>` +
+      `<span class="badge ${t.ok ? 'pass' : 'fail'}">${t.ok ? 'PASS' : 'FAIL'}</span></span></div>`
+    ).join("")}</div>`;
+}
+
+// Poll live job status every 2.5s; auto-refresh leaderboard & replays while benchmark runs!
+setInterval(async () => {
+  try {
+    const res = await fetch("/api/job");
+    const job = await res.json();
+    updateJobUI(job);
+    if (job.running || state.wasRunning) {
+      state.wasRunning = job.running;
+      await refreshAll();
+    }
+  } catch (e) {}
+}, 2500);
+
+refreshAll();
+</script>
+</body>
+</html>

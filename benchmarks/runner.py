@@ -184,6 +184,7 @@ def run_single_episode(
     seed: int = 20260927,
     blind: bool = True,
     gemma_model: str | None = None,
+    replay_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one deterministic episode for `(agent_name, game_id)` and return ground-truth scores + telemetry."""
     os.environ["GGA_SEED"] = str(seed)
@@ -202,11 +203,20 @@ def run_single_episode(
     steps_done = 0
     last_elapsed = 0.0
     last_meta: dict[str, Any] = {}
+    trace_steps: list[dict[str, Any]] = []
     t_wall0 = time.perf_counter()
+
+    ep_replay_dir: Path | None = None
+    if replay_dir is not None:
+        ep_replay_dir = replay_dir / f"{agent_name}__{game_id}"
+        ep_replay_dir.mkdir(parents=True, exist_ok=True)
+        for old_f in ep_replay_dir.glob("frame_*.jpg"):
+            old_f.unlink(missing_ok=True)
 
     try:
         game.initialize({"minutes": budget_minutes})
         tools = game.tools()
+        vw, vh = game.spec.viewport
         for step_idx in range(1, max_steps + 1):
             if game.is_terminal():
                 break
@@ -221,20 +231,68 @@ def run_single_episode(
             # Update ground-truth score tracker on evaluation side (invisible to agent)
             if game_id == "cavebots":
                 tracker.update_cavebots_visual(last_elapsed, _decode_gray_thumb(obs.image))
-            elif step_idx == 1 or step_idx % 2 == 0 or step_idx == max_steps:
+            else:
                 tracker.update_from_js(game.read_local_js_score(game_id))
 
             agent_obs = _strip_identifying_info(obs) if blind else obs
             t0 = time.perf_counter()
             action = agent.step(agent_obs, tools)
-            step_times_ms.append((time.perf_counter() - t0) * 1000.0)
+            dt_ms = (time.perf_counter() - t0) * 1000.0
+            step_times_ms.append(dt_ms)
             if isinstance(action.meta, dict):
                 last_meta = dict(action.meta)
 
             verdict = game.handle_tool(action.tool, action.params)
             steps_done += 1
-            if not verdict.get("ok", False) and verdict.get("error") != "episode is stopped":
+            ok_flag = bool(verdict.get("ok", False))
+            if not ok_flag and verdict.get("error") != "episode is stopped":
                 action_errors += 1
+
+            # Extract optional slow-path rationale & scratchpad rules for UI replay inspection
+            rationale = ""
+            rules_snap: list[dict[str, Any]] = []
+            if hasattr(agent, "slow_path"):
+                sub = agent.slow_path.latest_subgoal()
+                if sub is not None:
+                    rationale = str(sub.rationale or "")
+            if hasattr(agent, "scratchpad"):
+                rules_snap = agent.scratchpad.snapshot_summary(last_elapsed)
+
+            frame_file = f"frame_{step_idx:04d}.jpg"
+            if ep_replay_dir is not None:
+                # Save compact 640px-wide JPEG for smooth web UI playback
+                with Image.open(io.BytesIO(obs.image)) as im:
+                    rgb = im.convert("RGB")
+                    if rgb.width > 640:
+                        nh = max(1, int(round(rgb.height * (640 / rgb.width))))
+                        rgb = rgb.resize((640, nh), Image.Resampling.BILINEAR)
+                    rgb.save(ep_replay_dir / frame_file, format="JPEG", quality=78)
+
+            trace_steps.append(
+                {
+                    "step": step_idx,
+                    "elapsed_s": round(last_elapsed, 2),
+                    "frame_file": frame_file if ep_replay_dir is not None else None,
+                    "tool": action.tool,
+                    "params": action.params,
+                    "ok": ok_flag,
+                    "error": verdict.get("error"),
+                    "step_ms": round(dt_ms, 2),
+                    "raw_score": round(tracker.last_raw, 2),
+                    "best_score": round(tracker.best_raw, 2),
+                    "state": tracker.last_state,
+                    "epoch": last_meta.get("epoch", 1),
+                    "s1": last_meta.get("s1", ""),
+                    "archetype": last_meta.get("archetype", "-"),
+                    "backend": last_meta.get("backend", agent_name),
+                    "s2_mode": last_meta.get("s2_mode"),
+                    "s2_ok": last_meta.get("s2_ok", 0),
+                    "s2_drop": last_meta.get("s2_drop", 0),
+                    "trigger": last_meta.get("trigger"),
+                    "rationale": rationale,
+                    "rules": rules_snap,
+                }
+            )
 
         # Final ground-truth reading before closing browser
         if game_id != "cavebots":
@@ -251,11 +309,13 @@ def run_single_episode(
     full_norm = normalize_score(tracker.best_raw, meta, scale_factor=1.0)
     scaled_norm = normalize_score(tracker.best_raw, meta, scale_factor=min(1.0, horizon_s / 600.0))
 
-    return {
+    summary_rec = {
         "agent": agent_name,
         "game_id": game_id,
         "genre": meta.genre,
+        "title": meta.title,
         "metric_name": meta.metric_name,
+        "viewport": [vw, vh],
         "steps": steps_done,
         "game_elapsed_s": round(last_elapsed, 2),
         "wall_s": wall_s,
@@ -269,9 +329,19 @@ def run_single_episode(
         "step_ms_p99": _percentile(sorted_ms, 0.99),
         "state": tracker.last_state,
         "archetype": last_meta.get("archetype", "-"),
+        "backend": last_meta.get("backend", agent_name),
         "s2_ok": last_meta.get("s2_ok", 0),
         "s2_drop": last_meta.get("s2_drop", 0),
+        "replay_key": f"{agent_name}__{game_id}" if ep_replay_dir is not None else None,
     }
+
+    if ep_replay_dir is not None:
+        (ep_replay_dir / "trace.json").write_text(
+            json.dumps({"summary": summary_rec, "steps": trace_steps}, indent=2),
+            encoding="utf-8",
+        )
+
+    return summary_rec
 
 
 def render_markdown_report(records: list[dict[str, Any]], max_steps: int, seed: int) -> str:
@@ -353,10 +423,23 @@ def run_benchmark_suite(
     blind: bool = True,
     gemma_model: str | None = None,
     out_dir: Path | None = None,
+    save_replays: bool = True,
+    merge_existing: bool = True,
 ) -> dict[str, Any]:
     out = out_dir or (REPO_ROOT / "benchmarks" / "results")
     out.mkdir(parents=True, exist_ok=True)
-    records: list[dict[str, Any]] = []
+    replay_root = (out / "replays") if save_replays else None
+
+    # Optionally merge into existing latest_benchmark.json so incremental runs build up the full matrix!
+    existing_map: dict[tuple[str, str], dict[str, Any]] = {}
+    latest_json = out / "latest_benchmark.json"
+    if merge_existing and latest_json.is_file():
+        try:
+            prev = json.loads(latest_json.read_text(encoding="utf-8"))
+            for row in prev.get("records") or []:
+                existing_map[(row["agent"], row["game_id"])] = row
+        except Exception:
+            pass
 
     total = len(agents) * len(games)
     idx = 0
@@ -371,21 +454,28 @@ def run_benchmark_suite(
                 seed=seed,
                 blind=blind,
                 gemma_model=gemma_model,
+                replay_dir=replay_root,
             )
-            records.append(rec)
+            existing_map[(agent_name, game_id)] = rec
             print(
                 f"    -> raw={rec['raw_best']:g} ({rec['metric_name']}) | horizon={rec['norm_score_horizon']:.3f} "
                 f"| p95={rec['step_ms_p95']:.1f}ms | err={rec['action_errors']} | wall={rec['wall_s']}s",
                 flush=True,
             )
 
+            # Flush incrementally after EVERY episode so the live dashboard updates in real time!
+            cur_records = list(existing_map.values())
+            md = render_markdown_report(cur_records, max_steps=max_steps, seed=seed)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            (out / "latest_benchmark.md").write_text(md, encoding="utf-8")
+            payload = {"timestamp": stamp, "max_steps": max_steps, "seed": seed, "blind": blind, "records": cur_records}
+            latest_json.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    records = list(existing_map.values())
     md = render_markdown_report(records, max_steps=max_steps, seed=seed)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    (out / "latest_benchmark.md").write_text(md, encoding="utf-8")
     (out / f"benchmark_{stamp}.md").write_text(md, encoding="utf-8")
-    payload = {"timestamp": stamp, "max_steps": max_steps, "seed": seed, "blind": blind, "records": records}
-    (out / "latest_benchmark.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    return payload
+    return {"timestamp": stamp, "max_steps": max_steps, "seed": seed, "blind": blind, "records": records}
 
 
 def main() -> None:
