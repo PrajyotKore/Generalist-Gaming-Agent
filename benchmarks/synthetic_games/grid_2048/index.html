@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Grid 2048 (GGA Synthetic Puzzle Genre)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #1e1b2e; overflow: hidden; display: flex; justify-content: center; align-items: center; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 640px; height: 640px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="640" height="640"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+
+  const COLORS = {
+    0: "#3a3552", 2: "#eee4da", 4: "#ede0c8", 8: "#f2b179",
+    16: "#f59563", 32: "#f67c5f", 64: "#f65e3b", 128: "#edcf72",
+    256: "#edcc61", 512: "#edc850", 1024: "#edc53f", 2048: "#edc22e"
+  };
+
+  let state = "menu"; // "menu" | "playing" | "terminal"
+  let grid = [];
+  let score = 0;
+  let bestScore = 0;
+  let moves = 0;
+
+  function emptyCells() {
+    const out = [];
+    for (let r = 0; r < 4; r++)
+      for (let c = 0; c < 4; c++)
+        if (grid[r][c] === 0) out.push([r, c]);
+    return out;
+  }
+
+  function spawnTile() {
+    const empty = emptyCells();
+    if (!empty.length) return;
+    const idx = Math.floor(Math.random() * empty.length);
+    const [r, c] = empty[idx];
+    grid[r][c] = Math.random() < 0.9 ? 2 : 4;
+  }
+
+  function resetGame() {
+    grid = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
+    score = 0;
+    moves = 0;
+    state = "playing";
+    spawnTile();
+    spawnTile();
+  }
+
+  function slideLine(line) {
+    const vals = line.filter(v => v !== 0);
+    const merged = [];
+    let gained = 0;
+    for (let i = 0; i < vals.length; i++) {
+      if (i + 1 < vals.length && vals[i] === vals[i + 1]) {
+        const nv = vals[i] * 2;
+        merged.push(nv);
+        gained += nv;
+        i++;
+      } else {
+        merged.push(vals[i]);
+      }
+    }
+    while (merged.length < 4) merged.push(0);
+    return { line: merged, gained };
+  }
+
+  function canMove() {
+    if (emptyCells().length > 0) return true;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const v = grid[r][c];
+        if (r < 3 && grid[r + 1][c] === v) return true;
+        if (c < 3 && grid[r][c + 1] === v) return true;
+      }
+    }
+    return false;
+  }
+
+  function applyMove(dir) {
+    if (state !== "playing") return;
+    let changed = false;
+    let gainedTotal = 0;
+
+    if (dir === "left" || dir === "right") {
+      for (let r = 0; r < 4; r++) {
+        const src = dir === "left" ? grid[r].slice() : grid[r].slice().reverse();
+        const { line, gained } = slideLine(src);
+        const dst = dir === "left" ? line : line.reverse();
+        for (let c = 0; c < 4; c++) {
+          if (grid[r][c] !== dst[c]) changed = true;
+          grid[r][c] = dst[c];
+        }
+        gainedTotal += gained;
+      }
+    } else {
+      for (let c = 0; c < 4; c++) {
+        const col = [grid[0][c], grid[1][c], grid[2][c], grid[3][c]];
+        const src = dir === "up" ? col : col.slice().reverse();
+        const { line, gained } = slideLine(src);
+        const dst = dir === "up" ? line : line.reverse();
+        for (let r = 0; r < 4; r++) {
+          if (grid[r][c] !== dst[r]) changed = true;
+          grid[r][c] = dst[r];
+        }
+        gainedTotal += gained;
+      }
+    }
+
+    if (changed) {
+      moves++;
+      score += gainedTotal;
+      if (score > bestScore) bestScore = score;
+      spawnTile();
+      if (!canMove()) state = "terminal";
+    }
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
+    const k = e.key;
+    if (state === "menu") {
+      if (k === " " || k === "Enter" || k.startsWith("Arrow") || "wasdWASD".includes(k)) {
+        resetGame();
+      }
+      return;
+    }
+    if (state === "terminal") {
+      if (k === "r" || k === "R" || k === " " || k === "Enter") {
+        resetGame();
+      }
+      return;
+    }
+    if (k === "ArrowLeft" || k === "a" || k === "A") applyMove("left");
+    else if (k === "ArrowRight" || k === "d" || k === "D") applyMove("right");
+    else if (k === "ArrowUp" || k === "w" || k === "W") applyMove("up");
+    else if (k === "ArrowDown" || k === "s" || k === "S") applyMove("down");
+  });
+
+  canvas.addEventListener("click", () => {
+    if (state !== "playing") resetGame();
+  });
+
+  function draw() {
+    ctx.fillStyle = "#1e1b2e";
+    ctx.fillRect(0, 0, 640, 640);
+
+    // Top HUD band
+    ctx.fillStyle = "#2b2640";
+    ctx.fillRect(40, 18, 560, 64);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 28px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText("SCORE: " + score, 60, 60);
+    ctx.fillStyle = "#ffd166";
+    ctx.textAlign = "right";
+    ctx.fillText("BEST: " + bestScore, 580, 60);
+
+    if (state === "menu") {
+      ctx.fillStyle = "#2b2640";
+      ctx.fillRect(80, 140, 480, 380);
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 64px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("GRID 2048", 320, 260);
+      ctx.fillStyle = "#4ecdc4";
+      ctx.fillRect(210, 315, 220, 66);
+      ctx.fillStyle = "#1e1b2e";
+      ctx.font = "bold 30px Arial";
+      ctx.fillText("PLAY", 320, 358);
+      ctx.fillStyle = "#d0cce0";
+      ctx.font = "20px Arial";
+      ctx.fillText("Press Space or Arrow Keys to Start", 320, 440);
+      requestAnimationFrame(draw);
+      return;
+    }
+
+    // 4x4 Puzzle Grid
+    const boardX = 64, boardY = 104, boardSize = 512, gap = 12;
+    const cell = (boardSize - gap * 5) / 4;
+    ctx.fillStyle = "#28233d";
+    ctx.fillRect(boardX, boardY, boardSize, boardSize);
+
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const v = grid[r][c];
+        const x = boardX + gap + c * (cell + gap);
+        const y = boardY + gap + r * (cell + gap);
+        ctx.fillStyle = COLORS[v] || "#3c3a32";
+        ctx.fillRect(x, y, cell, cell);
+        if (v > 0) {
+          ctx.fillStyle = v <= 4 ? "#4a4458" : "#ffffff";
+          ctx.font = v >= 1000 ? "bold 36px Arial" : "bold 46px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(String(v), x + cell / 2, y + cell / 2 + 16);
+        }
+      }
+    }
+
+    if (state === "terminal") {
+      ctx.fillStyle = "rgba(20, 18, 32, 0.78)";
+      ctx.fillRect(boardX, boardY, boardSize, boardSize);
+      ctx.fillStyle = "#ff6b6b";
+      ctx.font = "bold 48px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText("NO MOVES LEFT", 320, 320);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "24px Arial";
+      ctx.fillText("Press R to Restart", 320, 375);
+    }
+
+    requestAnimationFrame(draw);
+  }
+
+  // Standard GGA Ground-Truth Reader API (matches DataSet/gga/state.py contract!)
+  globalThis.__ggaGroundTruthRead = () => ({
+    state: state,
+    value: score,
+    best_value: bestScore,
+    best_aggregation: "max",
+    details: { moves: moves }
+  });
+
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

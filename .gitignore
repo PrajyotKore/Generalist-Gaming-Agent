@@ -1,0 +1,16 @@
+# Secrets & local API keys
+.env
+
+# Python & Jupyter caches
+__pycache__/
+*.pyc
+*.pyo
+.ipynb_checkpoints/
+
+# Ephemeral runs, videos, and raw dataset archives
+runs/
+*.webm
+*.zip
+
+# dataset
+DataSet/
